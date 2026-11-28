@@ -177,7 +177,7 @@ class DirectorOrchestrator:
                         print(f"[Director] Shot {shot.shot_id} auto-fixes: {result.auto_fixes}")
 
         print(f"[Director] Plan complete: {len(production_plan.shots)} shots, "
-              f"{production_plan.total_duration_sec:.1f}s total")
+              f"{(production_plan.total_duration_sec or 0.0):.1f}s total")
 
         return production_plan
 

@@ -439,6 +439,13 @@ class ProductionPlan:
     # title copy never becomes visual prompt text or a character reference.
     title_cards: Optional[list[dict[str, Any]]] = None
 
+    def __post_init__(self) -> None:
+        if self.total_duration_sec is None:
+            self.total_duration_sec = round(
+                sum(max(0.0, float(getattr(s, "duration_sec", 0.0) or 0.0)) for s in self.shots),
+                3,
+            )
+
     def to_dict(self) -> dict:
         d = {
             "skill_type": self.skill_type,

@@ -11398,13 +11398,7 @@ def director_queue_delete(entry_id: str, completed_only: bool = False):
         raise HTTPException(status_code=404, detail="Director queue entry not found")
     return {"deleted": entry_id}
 
-@api.post("/api/v1/director/pipeline/start")
-async def director_pipeline_start(request: Request):
-    """Start a Director pipeline (LLM planning → image gen → video gen).
-
-    Runs entirely server-side so the browser can be closed.
-    """
-    return await _start_director_pipeline_payload(await request.json())
+from routes.director_pipeline import create_director_pipeline_router
 
 
 async def _start_director_pipeline_payload(body: dict):
@@ -11424,85 +11418,14 @@ async def _start_director_pipeline_payload(body: dict):
     return {"pipeline_id": pid}
 
 
-@api.get("/api/v1/director/pipeline/{pid}")
-def director_pipeline_status(pid: str):
-    """Get current pipeline status with rich progress info."""
-    _agent_require_director_pipeline(pid)
-    from services.director_pipeline import get_pipeline_status
-    base = wgp.server_config.get("save_path", "outputs")
-    p = get_pipeline_status(pid, base)
-    if not p:
-        raise HTTPException(status_code=404, detail="Pipeline not found")
-    # Don't send immutable execution params or durable long-form planning
-    # checkpoints on every two-second UI poll. A one-hour screenplay can make
-    # the private checkpoint several megabytes even though the browser only
-    # needs the public phase/progress and completed plan fields.
-    p.pop("params", None)
-    for key in tuple(p):
-        if str(key).startswith("_"):
-            p.pop(key, None)
-    p.pop("out_dir", None)
-    return p
-
-
-@api.get("/api/v1/director/pipeline/{pid}/llm-drafts")
-def director_pipeline_drafts(pid: str):
-    """Load full writer evidence only when requested, not on each status poll."""
-    _agent_require_director_pipeline(pid)
-    from services.director_pipeline import get_pipeline_drafts
-    drafts = get_pipeline_drafts(pid, wgp.server_config.get("save_path", "outputs"))
-    if drafts is None:
-        raise HTTPException(404, "Pipeline not found")
-    return {"drafts": drafts}
-
-
-@api.post("/api/v1/director/pipeline/{pid}/continue")
-async def director_pipeline_continue(pid: str, request: Request):
-    """Resume a paused pipeline, optionally with updated clip plans."""
-    _agent_require_director_pipeline(pid)
-    _init_pipeline()
-    from services.director_pipeline import continue_pipeline
-    body = await request.json() if request.headers.get("content-length", "0") != "0" else {}
-    ok = continue_pipeline(pid, body or None)
-    if not ok:
-        raise HTTPException(status_code=400, detail="Pipeline is not paused")
-    return {"status": "resumed"}
-
-
-@api.post("/api/v1/director/pipeline/{pid}/stop")
-def director_pipeline_stop(pid: str):
-    """Cancel a running pipeline."""
-    _agent_require_director_pipeline(pid)
-    from services.director_pipeline import get_pipeline, stop_pipeline
-    if stop_pipeline(pid):
-        current = get_pipeline(pid) or {}
-        return {
-            "status": "cancelled",
-            "cancelled": True,
-            "persisted": current.get("_state_persisted", False),
-        }
-    current = get_pipeline(pid)
-    if not current:
-        raise HTTPException(status_code=404, detail="Pipeline not found")
-    return {"status": current.get("status", "unknown"), "cancelled": False}
-
-
-@api.post("/api/v1/director/pipeline/{pid}/resume")
-def director_pipeline_resume(pid: str):
-    """Resume a crashed pipeline from its saved state.
-
-    Reuses the planning (and start images when still on disk) that finished
-    before the crash, then re-runs video generation — so a mid-run backend
-    crash doesn't throw away completed LLM work.
-    """
-    _agent_require_director_pipeline(pid)
-    _init_pipeline()
-    from services.director_pipeline import resume_pipeline
-    base = wgp.server_config.get("save_path", "outputs")
-    ok, message = resume_pipeline(pid, base)
-    if not ok:
-        raise HTTPException(status_code=400, detail=message)
-    return {"status": "resumed", "pipeline_id": pid}
+api.include_router(
+    create_director_pipeline_router(
+        init_pipeline=_init_pipeline,
+        start_pipeline_payload=_start_director_pipeline_payload,
+        require_director_pipeline=_agent_require_director_pipeline,
+        get_save_path=lambda: wgp.server_config.get("save_path", "outputs"),
+    )
+)
 
 
 # ── Director Pipeline Dashboard ───────────────────────────────────────────
