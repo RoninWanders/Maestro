@@ -1,2 +1,8 @@
 # Preserve the pinned vendor snapshot and its recorded source/build hashes.
 app/mmgp_backends/v43/** -text -whitespace
+
+# AI builders kit: these scripts run under bash, and a CRLF line ending breaks them.
+.claude/hooks/*.sh text eol=lf
+scripts/*.sh text eol=lf
+evals/*.sh text eol=lf
+.agents/hooks/*.sh text eol=lf
